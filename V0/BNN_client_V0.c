@@ -140,7 +140,7 @@ int main(int argc, char *argv[]){
     // NOUVELLE ETAPE : SAISIE ET ENVOI DU TIR
 	// Boucle de jeu
 	while(1) {
-		printf("Tir du serveur : %s\n", buffer);
+		// printf("Tir du serveur : %s\n", buffer);
 
     	// Demander au joueur de choisir une case
     	printf("Choisissez une case : ");
@@ -179,10 +179,10 @@ int main(int argc, char *argv[]){
 		// Afficher le tir adverse
 		printf("Tir du serveur : %s\n", buffer);
 
-		// Fermeture de la socket
-		close(descripteurSocket);
+		} // Fin de la boucle de jeu
 
-		return 0;
-	}
+    	// Fermeture de la socket
+    close(descripteurSocket);
 
-} // Fin de la boucle de jeu
+    return 0;
+}
