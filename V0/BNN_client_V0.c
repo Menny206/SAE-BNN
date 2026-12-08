@@ -19,6 +19,8 @@ int main(int argc, char *argv[]){
 	char ip_dest[16];
 	int  port_dest;
 
+	int caseTir; // stock le num de la case choisit par le joueur
+
 	// Pour pouvoir contacter le serveur, le client doit connaître son adresse IP et le port de comunication
 	// Ces 2 informations sont passées sur la ligne de commande
 	// Si le serveur et le client tournent sur la même machine alors l'IP locale fonctionne : 127.0.0.1
@@ -71,25 +73,24 @@ int main(int argc, char *argv[]){
 	}
 	printf("Connexion au serveur %s:%d réussie!\n",ip_dest,port_dest);
 
-	/* 
-	
- 	// Envoi du message
-	//switch(nb = write(descripteurSocket, buffer, strlen(buffer))){
-	switch(nb = send(descripteurSocket, buffer, strlen(buffer)+1,0)){
-		case -1 : /* une erreur ! */
-     			/*perror("Erreur en écriture...");
-		     	close(descripteurSocket);
-		     	exit(-3);
-		case 0 : /* le socket est fermée */
-			/*fprintf(stderr, "Le socket a été fermée par le serveur !\n\n");
-			return 0;
-		default: /* envoi de n octets */
-			/*printf("Message %s envoyé! (%d octets)\n\n", buffer, nb);
-	}
+	// ANCIEN CODE DU PROFESSEUR
+    // Envoi du message
 
-	// On ferme la ressource avant de quitter
-	close(descripteurSocket); */
+    // switch(nb = write(descripteurSocket, buffer, strlen(buffer))){
+    // switch(nb = send(descripteurSocket, buffer, strlen(buffer)+1,0)){
+    //     case -1 : /* une erreur ! */
+    //         perror("Erreur en écriture...");
+    //         close(descripteurSocket);
+    //         exit(-3);
+    //     case 0 : /* le socket est fermée */
+    //         fprintf(stderr, "La socket a été fermée par le serveur !\n\n");
+    //         return 0;
+    //     default: /* envoi de n octets */
+    //         printf("Message %s envoyé! (%d octets)\n\n", buffer, nb);
+    // }
 
+    // On ferme la ressource avant de quitter
+    // close(descripteurSocket);
 
 	// Reception du message start
     nb = recv(descripteurSocket, buffer, sizeof(buffer)-1, 0);
@@ -112,8 +113,76 @@ int main(int argc, char *argv[]){
         return 1;
     }
 
-    // Fermeture de la socket
-    close(descripteurSocket);
+    // ANCIEN BLOC EN DOUBLE
+    // On le desactive car le serveur envoie start une seule fois.
 
-	return 0;
-}
+    // Reception du message start
+    // nb = recv(descripteurSocket, buffer, sizeof(buffer)-1, 0);
+
+    // if (nb <= 0) {
+    //     printf("Erreur de reception du message\n");
+    //     close(descripteurSocket);
+    //     return 1;
+    // }
+
+    // buffer[nb] = '\0';
+
+    // Verification du message recu
+    // if (strcmp(buffer, "start") == 0) {
+    //     printf("Message recu : %s\n", buffer);
+    //     printf("===== BATAILLE NAVALE V0 =====\n");
+    // } else {
+    //     printf("Message inattendu\n");
+    //     close(descripteurSocket);
+    //     return 1;
+    // }
+
+    // NOUVELLE ETAPE : SAISIE ET ENVOI DU TIR
+	// Boucle de jeu
+	while(1) {
+		printf("Tir du serveur : %s\n", buffer);
+
+    	// Demander au joueur de choisir une case
+    	printf("Choisissez une case : ");
+
+    	if (scanf("%d", &caseTir) != 1) {
+        	printf("Saisie incorrecte\n");
+        	close(descripteurSocket);
+        	return 1;
+    	}
+
+    	// Convertir le numero de case en chaine de caracteres
+    	sprintf(buffer, "%d", caseTir);
+
+    	// Envoyer le tir au serveur
+    	nb = send(descripteurSocket, buffer, strlen(buffer)+1, 0);
+
+		if (nb <= 0) {
+			printf("Erreur d'envoi du tir\n");
+			close(descripteurSocket);
+			return 1;
+		}
+
+		printf("Tir envoye : %d\n", caseTir);
+
+			// Reception du tir adverse
+		nb = recv(descripteurSocket, buffer, sizeof(buffer)-1, 0);
+
+		if (nb <= 0) {
+			printf("Erreur de reception du tir adverse\n");
+			close(descripteurSocket);
+			return 1;
+		}
+
+		buffer[nb] = '\0';
+
+		// Afficher le tir adverse
+		printf("Tir du serveur : %s\n", buffer);
+
+		// Fermeture de la socket
+		close(descripteurSocket);
+
+		return 0;
+	}
+
+} // Fin de la boucle de jeu
