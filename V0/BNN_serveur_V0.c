@@ -1,7 +1,9 @@
 #include <stdio.h>
-#include <stdlib.h>      /* pour exit, rand, srand */
+#include <stdlib.h>      /* pour exit, rand, srand, strtol */
 #include <unistd.h>      /* pour close */
 #include <time.h>        /* pour time */
+#include <ctype.h>       /* pour isspace */
+#include <errno.h>       /* pour errno */
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <string.h>      /* pour memset, strlen */
@@ -11,6 +13,38 @@
 #define PORT 5000        /* Port commun défini pour le projet (V0) */
 #define LG_MESSAGE 256   /* Taille maximale des messages échangés */
 #define NB_CASES 100     /* Grille 10x10 numérotée de 1 à 100 */
+
+/* Nettoie les espaces et retours à la ligne en début/fin de chaîne et vérifie la plage 1..NB_CASES */
+static int analyserTir(char *chaine, int *caseTir) {
+    char *debut = chaine;
+    while (*debut != '\0' && isspace((unsigned char)*debut)) {
+        debut++;
+    }
+
+    char *fin = debut + strlen(debut);
+    while (fin > debut && isspace((unsigned char)*(fin - 1))) {
+        fin--;
+    }
+    *fin = '\0';
+
+    if (*debut == '\0') {
+        return 0;
+    }
+
+    errno = 0;
+    char *endptr = NULL;
+    long val = strtol(debut, &endptr, 10);
+
+    if (errno != 0 || endptr == debut || *endptr != '\0') {
+        return 0;
+    }
+    if (val < 1 || val > NB_CASES) {
+        return 0;
+    }
+
+    *caseTir = (int)val;
+    return 1;
+}
 
 int main(void) {
     int socketEcoute;
@@ -33,6 +67,14 @@ int main(void) {
         exit(-1);
     }
     printf("Socket d'écoute créée avec succès (%d).\n", socketEcoute);
+
+    /* Réutilisation rapide de l'adresse/port après redémarrage du serveur */
+    int opt = 1;
+    if (setsockopt(socketEcoute, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
+        perror("setsockopt");
+        close(socketEcoute);
+        exit(-1);
+    }
 
     /* 2. Préparation et attachement (bind) sur le port 5000 */
     longueurAdresse = sizeof(pointDeRencontreLocal);
@@ -97,7 +139,13 @@ int main(void) {
             }
 
             messageRecu[lus] = '\0';
-            printf("Tir reçu du client (Joueur 1) : case %s\n", messageRecu);
+
+            int caseClient = 0;
+            if (!analyserTir(messageRecu, &caseClient)) {
+                printf("Message reçu invalide ou hors plage (1-%d) : '%s'\n", NB_CASES, messageRecu);
+                continue;
+            }
+            printf("Tir reçu du client (Joueur 1) : case %d\n", caseClient);
 
             /* Vérifie si toutes les cases ont déjà été tirées par le serveur */
             if (nbTiresServeur >= NB_CASES) {
