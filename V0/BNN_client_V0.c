@@ -6,6 +6,67 @@
 #include <string.h> /* pour memset */
 #include <netinet/in.h> /* pour struct sockaddr_in */
 #include <arpa/inet.h> /* pour htons et inet_aton */
+#include <arpa/inet.h> /* pour htons et inet_aton */
+
+#include <ctype.h>
+
+#define TAILLE 10
+
+// FONCTIONS DE GESTION DE LA GRILLE - Alexandra
+
+// Initialiser la grille
+void initialiser_grille(char grille[TAILLE][TAILLE]) {
+    for (int i = 0; i < TAILLE; i++) {
+        for (int j = 0; j < TAILLE; j++) {
+            grille[i][j] = '.';
+        }
+    }
+}
+
+// Afficher la grille
+void afficher_grille(char grille[TAILLE][TAILLE]) {
+    printf("\n+-----+-----+-----+-----+-----+-----+-----+-----+-----+-----+\n");
+
+    for (int i = 0; i < TAILLE; i++) {
+        printf("|");
+
+        for (int j = 0; j < TAILLE; j++) {
+            int num_case = i * TAILLE + j + 1;
+
+            if (grille[i][j] == '.') {
+                printf(" %3d |", num_case);
+            } else {
+                printf("  X  |");
+            }
+        }
+
+        printf("\n+-----+-----+-----+-----+-----+-----+-----+-----+-----+-----+\n");
+    }
+    printf("\n");
+}
+
+// Verifier le format de la case
+int verifier_format_case(const char *saisie) {
+    int len = strlen(saisie);
+
+    if (len == 0 || len > 3) {
+        return 0;
+    }
+
+    for (int i = 0; i < len; i++) {
+        if (!isdigit((unsigned char)saisie[i])) {
+            return 0;
+        }
+    }
+
+    int num_case = atoi(saisie);
+
+    if (num_case < 1 || num_case > 100) {
+        return 0;
+    }
+
+    return num_case;
+}
 
 int main(int argc, char *argv[]){
 	int descripteurSocket;
@@ -20,6 +81,12 @@ int main(int argc, char *argv[]){
 	int  port_dest;
 
 	int caseTir; // stock le num de la case choisit par le joueur
+
+	// Variables pour la gestion de la grille - Alexandra
+	char grille[TAILLE][TAILLE];
+	char saisie[50];
+	int ligne, colonne;
+	int nbTirs = 0;
 
 	// Pour pouvoir contacter le serveur, le client doit connaître son adresse IP et le port de comunication
 	// Ces 2 informations sont passées sur la ligne de commande
@@ -137,20 +204,58 @@ int main(int argc, char *argv[]){
     //     return 1;
     // }
 
+
+	// Initialisation et affichage de la grille - Alexandra
+	initialiser_grille(grille);
+	afficher_grille(grille);
+
     // NOUVELLE ETAPE : SAISIE ET ENVOI DU TIR
 	// Boucle de jeu
-	while(1) {
+	// while(1) {
+	while(nbTirs < 100) {
 		// printf("Tir du serveur : %s\n", buffer);
 
-    	// Demander au joueur de choisir une case
-    	printf("Choisissez une case : ");
 
-    	if (scanf("%d", &caseTir) != 1) {
-        	printf("Saisie incorrecte\n");
-        	close(descripteurSocket);
-        	return 1;
-    	}
 
+    	// ANCIEN CODE : saisie sans verification
+// printf("Choisissez une case : ");
+
+// if (scanf("%d", &caseTir) != 1) {
+//     printf("Saisie incorrecte\n");
+//     close(descripteurSocket);
+//     return 1;
+// }
+
+// NOUVEAU CODE : verification des tirs - Alexandra
+
+printf("Choisissez une case (1 a 100) ou 'q' pour quitter : ");
+
+if (scanf("%49s", saisie) != 1) {
+    break;
+}
+
+// Quitter la partie
+if (strcmp(saisie, "q") == 0) {
+    break;
+}
+
+// Verifier si la case est valide
+caseTir = verifier_format_case(saisie);
+
+if (caseTir == 0) {
+    printf("Case invalide ! Choisissez entre 1 et 100.\n");
+    continue;
+}
+
+// Calculer les coordonnees de la case
+ligne = (caseTir - 1) / TAILLE;
+colonne = (caseTir - 1) % TAILLE;
+
+// Verifier si la case est deja jouee
+if (grille[ligne][colonne] != '.') {
+    printf("Cette case a deja ete jouee !\n");
+    continue;
+}
     	// Convertir le numero de case en chaine de caracteres
     	sprintf(buffer, "%d", caseTir);
 
@@ -165,6 +270,12 @@ int main(int argc, char *argv[]){
 
 		printf("Tir envoye : %d\n", caseTir);
 
+		// Cocher la case jouee
+grille[ligne][colonne] = 'X';
+
+// Afficher la grille mise a jour
+afficher_grille(grille);
+
 			// Reception du tir adverse
 		nb = recv(descripteurSocket, buffer, sizeof(buffer)-1, 0);
 
@@ -177,12 +288,20 @@ int main(int argc, char *argv[]){
 		buffer[nb] = '\0';
 
 		// Afficher le tir adverse
-		printf("Tir du serveur : %s\n", buffer);
+printf("Tir du serveur : %s\n", buffer);
 
-		} // Fin de la boucle de jeu
+// Compter les tours effectues
+nbTirs++;
 
-    	// Fermeture de la socket
-    close(descripteurSocket);
+} // Fin de la boucle de jeu
 
-    return 0;
+// Verification de la fin de partie
+if (nbTirs == 100) {
+    printf("Fin de partie : toutes les cases ont ete jouees !\n");
+}
+
+// Fermeture de la socket
+close(descripteurSocket);
+
+return 0;
 }

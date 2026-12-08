@@ -3,3 +3,4 @@ BNN_serveur_V[0-9]*
 !*.c
 !*.h
 *.o
+test_grille
