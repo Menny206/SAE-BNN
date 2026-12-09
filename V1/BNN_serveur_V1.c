@@ -6,16 +6,16 @@
 #include <errno.h>       /* pour errno */
 #include <sys/types.h>
 #include <sys/socket.h>
-#include <string.h>      /* pour memset, strlen */
+#include <string.h>      /* pour memset, strlen, strcmp, strncmp */
 #include <netinet/in.h>  /* pour struct sockaddr_in, htons, htonl */
-#include <arpa/inet.h>   /* pour inet_aton */
+#include <arpa/inet.h>   /* pour inet_ntoa */
+#include "jeu_V1.h"      /* Fonctions communes de jeu (grilles, tirs, bateaux) */
 
-#define PORT 5000        /* Port commun défini pour le projet (V0) */
+#define PORT 5000        /* Port commun défini pour le projet */
 #define LG_MESSAGE 256   /* Taille maximale des messages échangés */
-#define NB_CASES 100     /* Grille 10x10 numérotée de 1 à 100 */
 
-/* Nettoie les espaces et retours à la ligne en début/fin de chaîne et vérifie la plage 1..NB_CASES */
-static int analyserTir(char *chaine, int *caseTir) {
+/* Nettoie les espaces et retours à la ligne en début/fin de chaîne */
+static void nettoyerChaine(char *chaine) {
     char *debut = chaine;
     while (*debut != '\0' && isspace((unsigned char)*debut)) {
         debut++;
@@ -27,23 +27,9 @@ static int analyserTir(char *chaine, int *caseTir) {
     }
     *fin = '\0';
 
-    if (*debut == '\0') {
-        return 0;
+    if (debut != chaine) {
+        memmove(chaine, debut, strlen(debut) + 1);
     }
-
-    errno = 0;
-    char *endptr = NULL;
-    long val = strtol(debut, &endptr, 10);
-
-    if (errno != 0 || endptr == debut || *endptr != '\0') {
-        return 0;
-    }
-    if (val < 1 || val > NB_CASES) {
-        return 0;
-    }
-
-    *caseTir = (int)val;
-    return 1;
 }
 
 int main(void) {
@@ -98,7 +84,7 @@ int main(void) {
     }
     printf("Serveur en écoute passive...\n");
 
-    /* Boucle principale : un serveur reste actif pour accueillir de nouvelles parties */
+    /* Boucle principale : le serveur reste actif pour accueillir de nouvelles parties */
     while (1) {
         printf("\nAttente de la connexion d'un joueur (Joueur 1 - client)...\n");
         longueurAdresse = sizeof(pointDeRencontreDistant);
@@ -110,9 +96,17 @@ int main(void) {
         }
         printf("Client connecté !\n");
 
-        /* Réinitialisation de l'historique des cases déjà tirées par le serveur (1 à 100) */
-        int dejaTire[NB_CASES + 1] = {0};
-        int nbTiresServeur = 0;
+        /* Initialisation des deux grilles du serveur (Joueur 2) et placement des bateaux */
+        char grilleBateaux[TAILLE][TAILLE];
+        char grilleTirs[TAILLE][TAILLE];
+        int dernierTirServeur = -1; /* Mémorise la dernière case ciblée par le serveur */
+
+        initialiser_grille(grilleBateaux);
+        initialiser_grille(grilleTirs);
+        placer_bateaux(grilleBateaux);
+
+        printf("\n=== Grilles initiales du Serveur (Joueur 2) ===\n");
+        afficher_grilles(grilleBateaux, grilleTirs);
 
         /* Envoi du message de démarrage "start" (avec '\0') */
         snprintf(messageEnvoi, LG_MESSAGE, "start");
@@ -139,38 +133,82 @@ int main(void) {
             }
 
             messageRecu[lus] = '\0';
+            nettoyerChaine(messageRecu);
+            printf("\nMessage reçu du client : '%s'\n", messageRecu);
 
-            int caseClient = 0;
-            if (!analyserTir(messageRecu, &caseClient)) {
-                printf("Message reçu invalide ou hors plage (1-%d) : '%s'\n", NB_CASES, messageRecu);
-                continue;
-            }
-            printf("Tir reçu du client (Joueur 1) : case %d\n", caseClient);
-
-            /* Vérifie si toutes les cases ont déjà été tirées par le serveur */
-            if (nbTiresServeur >= NB_CASES) {
-                printf("Toutes les cases (1 à %d) ont déjà été tirées par le serveur.\n", NB_CASES);
+            /* 1. Cas où le client annonce la victoire du serveur ("2wins") */
+            if (strcmp(messageRecu, "2wins") == 0) {
+                if (dernierTirServeur != -1) {
+                    maj_grille_tirs(grilleTirs, dernierTirServeur, TOUCHE);
+                }
+                afficher_grilles(grilleBateaux, grilleTirs);
+                printf(">>> VICTOIRE DU SERVEUR (JOUEUR 2) ! <<<\n");
                 break;
             }
 
-            /* Choisit une case aléatoire entre 1 et 100 non encore tirée par le serveur */
-            int caseServeur;
-            do {
-                caseServeur = (rand() % NB_CASES) + 1;
-            } while (dejaTire[caseServeur] == 1);
+            /* 2. Décodage du tir reçu : "<case>" au tour 1, ou "continue <case> <touche|rate>" ensuite */
+            int caseClient = 0;
+            char resultatPrecedent[20] = "";
 
-            /* Mémorise le tir du serveur */
-            dejaTire[caseServeur] = 1;
-            nbTiresServeur++;
+            if (strncmp(messageRecu, "continue ", 9) == 0) {
+                if (sscanf(messageRecu, "continue %d %19s", &caseClient, resultatPrecedent) != 2) {
+                    printf("Message 'continue' mal formé : '%s'\n", messageRecu);
+                    break;
+                }
+                if (caseClient < 1 || caseClient > NB_CASES) {
+                    printf("Case reçue hors plage (1-%d) : %d\n", NB_CASES, caseClient);
+                    break;
+                }
+                /* Actualise le résultat de notre tir précédent sur notre grille de tirs */
+                if (dernierTirServeur != -1) {
+                    char symbole = (strcmp(resultatPrecedent, "touche") == 0) ? TOUCHE : RATE;
+                    maj_grille_tirs(grilleTirs, dernierTirServeur, symbole);
+                }
+            } else {
+                /* Tour 1 : le client envoie uniquement le numéro de case */
+                caseClient = verifier_format_case(messageRecu);
+                if (caseClient == 0) {
+                    printf("Message reçu invalide ou hors plage (1-%d) : '%s'\n", NB_CASES, messageRecu);
+                    continue;
+                }
+            }
 
-            /* Formate le numéro de case en chaîne de caractères avec '\0' */
-            snprintf(messageEnvoi, LG_MESSAGE, "%d", caseServeur);
+            /* 3. Applique le tir du client sur nos bateaux */
+            char etatTir = recevoir_tir(grilleBateaux, caseClient);
+            const char *texteResultat = (etatTir == TOUCHE) ? "touche" : "rate";
+            printf("Tir reçu du client (Joueur 1) : case %d -> %s\n", caseClient, texteResultat);
+
+            /* 4. Vérifie si tous les bateaux du serveur sont coulés */
+            if (tous_bateaux_coules(grilleBateaux)) {
+                afficher_grilles(grilleBateaux, grilleTirs);
+                snprintf(messageEnvoi, LG_MESSAGE, "1wins");
+                envoyes = send(socketDialogue, messageEnvoi, strlen(messageEnvoi) + 1, 0);
+                if (envoyes <= 0) {
+                    perror("send 1wins");
+                }
+                printf(">>> VICTOIRE DU CLIENT (JOUEUR 1) ! Message '%s' envoyé. <<<\n", messageEnvoi);
+                break;
+            }
+
+            /* 5. Choisit un tir aléatoire disponible et le mémorise */
+            dernierTirServeur = tir_aleatoire(grilleTirs);
+            if (dernierTirServeur == 0) {
+                printf("Toutes les cases (1 à %d) ont déjà été tirées par le serveur.\n", NB_CASES);
+                break;
+            }
+            memoriser_tir(grilleTirs, dernierTirServeur);
+
+            /* Affiche les grilles mises à jour avant l'envoi */
+            afficher_grilles(grilleBateaux, grilleTirs);
+
+            /* 6. Envoie "continue <case_serveur> <touche|rate>" avec '\0' */
+            snprintf(messageEnvoi, LG_MESSAGE, "continue %d %s", dernierTirServeur, texteResultat);
             envoyes = send(socketDialogue, messageEnvoi, strlen(messageEnvoi) + 1, 0);
             if (envoyes <= 0) {
                 perror("send tir serveur");
                 break;
             }
-            printf("Tir envoyé par le serveur (Joueur 2) : case %s\n", messageEnvoi);
+            printf("Tir envoyé par le serveur (Joueur 2) : '%s'\n", messageEnvoi);
         }
 
         /* Fermeture de la socket de dialogue à la fin de la partie, sans quitter le serveur */
